@@ -66,6 +66,9 @@ struct UniqueImage {
 
     void Destroy();
 
+    /// Destroys the images of an allocator that were kept for reuse.
+    static void ReleaseRecycled(VmaAllocator allocator);
+
     operator vk::Image() const {
         return image;
     }

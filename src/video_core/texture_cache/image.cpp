@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <deque>
 #include <memory>
+#include <mutex>
 #include "common/alignment.h"
 #include "common/assert.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
@@ -87,23 +90,83 @@ static vk::FormatFeatureFlags2 FormatFeatureFlags(const vk::ImageUsageFlags usag
     return feature_flags;
 }
 
+namespace {
+
+struct RecycledImage {
+    VmaAllocator allocator;
+    VmaAllocation allocation;
+    vk::Image image;
+    vk::ImageCreateInfo image_ci;
+    vk::DeviceSize size_bytes;
+};
+
+constexpr vk::DeviceSize MaxRecycledBytes = 128_MB;
+constexpr size_t MaxRecycledImages = 512;
+
+std::mutex recycled_mutex;
+std::deque<RecycledImage> recycled_images;
+vk::DeviceSize recycled_bytes{};
+
+void DestroyOldestRecycled() {
+    const auto& oldest = recycled_images.front();
+    vmaDestroyImage(oldest.allocator, oldest.image, oldest.allocation);
+    recycled_bytes -= oldest.size_bytes;
+    recycled_images.pop_front();
+}
+
+} // Anonymous namespace
+
 UniqueImage::~UniqueImage() {
-    if (image) {
-        vmaDestroyImage(allocator, image, allocation);
-    }
+    Destroy();
 }
 
 void UniqueImage::Destroy() {
-    if (image) {
-        vmaDestroyImage(allocator, image, allocation);
-        image = vk::Image{};
-        allocation = {};
+    if (!image) {
+        return;
     }
+    if (size_bytes > MaxRecycledBytes || image_ci.pNext) {
+        vmaDestroyImage(allocator, image, allocation);
+    } else {
+        std::scoped_lock lk{recycled_mutex};
+        recycled_images.push_back({allocator, allocation, image, image_ci, size_bytes});
+        recycled_bytes += size_bytes;
+        while (recycled_bytes > MaxRecycledBytes || recycled_images.size() > MaxRecycledImages) {
+            DestroyOldestRecycled();
+        }
+    }
+    image = vk::Image{};
+    allocation = {};
+}
+
+void UniqueImage::ReleaseRecycled(VmaAllocator allocator) {
+    std::scoped_lock lk{recycled_mutex};
+    std::erase_if(recycled_images, [&](const RecycledImage& recycled) {
+        if (recycled.allocator != allocator) {
+            return false;
+        }
+        vmaDestroyImage(recycled.allocator, recycled.image, recycled.allocation);
+        recycled_bytes -= recycled.size_bytes;
+        return true;
+    });
 }
 
 void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
     this->image_ci = image_ci;
     ASSERT(!image);
+    {
+        std::scoped_lock lk{recycled_mutex};
+        const auto it = std::ranges::find_if(recycled_images, [&](const RecycledImage& recycled) {
+            return recycled.allocator == allocator && recycled.image_ci == image_ci;
+        });
+        if (it != recycled_images.end()) {
+            image = it->image;
+            allocation = it->allocation;
+            size_bytes = it->size_bytes;
+            recycled_bytes -= it->size_bytes;
+            recycled_images.erase(it);
+            return;
+        }
+    }
     VmaAllocationCreateInfo alloc_ci = {
         .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT,
         .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
@@ -119,6 +182,7 @@ void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
     VkResult result = vmaCreateImage(allocator, &image_ci_unsafe, &alloc_ci, &unsafe_image,
                                      &allocation, &alloc_info);
     if (result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+        ReleaseRecycled(allocator);
         alloc_ci.flags &= ~VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
         LOG_WARNING(Render_Vulkan, "Allocating image of size {} bytes over budget.",
                     alloc_info.size);

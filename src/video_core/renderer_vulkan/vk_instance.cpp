@@ -14,6 +14,7 @@
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
+#include "video_core/texture_cache/image.h"
 
 #include <vk_mem_alloc.h>
 
@@ -189,6 +190,7 @@ Instance::Instance(Frontend::WindowSDL& window, s32 physical_device_index,
 
 Instance::~Instance() {
     ImGui::Core::Shutdown(GetDevice());
+    VideoCore::UniqueImage::ReleaseRecycled(allocator);
     vmaDestroyAllocator(allocator);
 }
 
