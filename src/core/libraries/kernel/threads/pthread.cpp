@@ -1240,11 +1240,12 @@ int PS4_SYSV_ABI posix_pthread_getaffinity_np(PthreadT thread, size_t cpusetsize
         return ret;
     }
 
-    auto* attr_ptr = &thread->attr;
-    auto ret = posix_pthread_attr_getaffinity_np(&attr_ptr, cpusetsize, cpusetp);
+    const Cpuset cpuset = GetEffectiveCpuset(thread->attr);
+    std::memset(cpusetp, 0, cpusetsize);
+    std::memcpy(cpusetp, &cpuset, std::min(cpusetsize, sizeof(Cpuset)));
 
     thread->GetLock().unlock();
-    return ret;
+    return 0;
 }
 
 int PS4_SYSV_ABI posix_pthread_setaffinity_np(PthreadT thread, size_t cpusetsize,

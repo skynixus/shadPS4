@@ -31,6 +31,8 @@ struct OrbisModuleInfoForUnwind {
 
 s32 PS4_SYSV_ABI sceKernelIsNeoMode();
 
+s32 PS4_SYSV_ABI sceKernelGetCpumode();
+
 s32 PS4_SYSV_ABI sceKernelHasNeoMode();
 
 s32 PS4_SYSV_ABI sceKernelIsAuthenticNeo();

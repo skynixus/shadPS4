@@ -258,6 +258,8 @@ struct PthreadAttr {
 using PthreadAttrT = PthreadAttr*;
 static_assert(sizeof(PthreadAttr) == 0x40);
 
+Cpuset GetEffectiveCpuset(const PthreadAttr& attr);
+
 static constexpr u32 ThrStackDefault = 64_KB;
 static constexpr u32 ThrStackInitial = 2_MB;
 static constexpr u32 ThrPageSize = 16_KB;

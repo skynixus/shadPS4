@@ -3,6 +3,7 @@
 
 #include "core/libraries/kernel/kernel.h"
 #include "core/libraries/kernel/posix_error.h"
+#include "core/libraries/kernel/process.h"
 #include "core/libraries/kernel/threads/pthread.h"
 #include "core/libraries/kernel/threads/thread_state.h"
 #include "core/libraries/libs.h"
@@ -245,6 +246,14 @@ int PS4_SYSV_ABI posix_pthread_attr_setguardsize(PthreadAttrT* attr, size_t guar
     return 0;
 }
 
+Cpuset GetEffectiveCpuset(const PthreadAttr& attr) {
+    if (attr.cpuset != nullptr && attr.cpusetsize != 0) {
+        return *attr.cpuset;
+    }
+    // Without an explicit mask a thread may run on every core available to the game.
+    return {.bits = sceKernelGetCpumode() == 0 ? 0x3fULL : 0x7fULL};
+}
+
 int PS4_SYSV_ABI posix_pthread_attr_get_np(PthreadT pthread, PthreadAttrT* dstattr) {
     PthreadAttr* dst;
     if (pthread == nullptr || dstattr == nullptr || (dst = *dstattr) == nullptr) {
@@ -259,7 +268,17 @@ int PS4_SYSV_ABI posix_pthread_attr_get_np(PthreadT pthread, PthreadAttrT* dstat
     if (True(pthread->flags & ThreadFlags::Detached)) {
         attr.flags |= PthreadAttrFlags::Detached;
     }
+    const Cpuset cpuset = GetEffectiveCpuset(attr);
     pthread->GetLock().unlock();
+
+    // The attribute object owns its mask, so it must not share the one of the thread.
+    attr.cpuset = dst->cpuset != nullptr ? dst->cpuset
+                                         : static_cast<Cpuset*>(calloc(1, sizeof(Cpuset)));
+    if (attr.cpuset == nullptr) {
+        return POSIX_ENOMEM;
+    }
+    *attr.cpuset = cpuset;
+    attr.cpusetsize = sizeof(Cpuset);
     memcpy(dst, &attr, sizeof(PthreadAttr));
     return ret;
 }
