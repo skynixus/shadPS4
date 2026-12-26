@@ -1117,11 +1117,6 @@ RenderState Rasterizer::BeginRendering(const GraphicsPipeline* pipeline) {
     state.num_layers = std::numeric_limits<u16>::max();
     state.num_color_attachments = std::bit_width(key.mrt_mask);
     bool has_attachment = false;
-    if (auto& [image_id, desc] = db_desc;
-        image_id && !texture_cache.GetImage(image_id).IsRegistered()) {
-        image_id = bound_images.emplace_back(texture_cache.FindImage(desc));
-        texture_cache.GetImage(image_id).binding.is_target = 1u;
-    }
     for (auto cb = 0u; cb < state.num_color_attachments; ++cb) {
         auto& [image_id, desc] = cb_descs[cb];
         if (!image_id) {
@@ -1197,9 +1192,7 @@ RenderState Rasterizer::BeginRendering(const GraphicsPipeline* pipeline) {
             texture_cache.IsMetaCleared(htile_address, slice);
         const bool is_stencil_clear = regs.depth_render_control.stencil_clear_enable;
         texture_cache.TouchMeta(htile_address, slice, false);
-        // A color target aliasing the depth buffer may have replaced it in the cache. The image
-        // stays alive until the GPU is done with it.
-        ASSERT(desc.view_info.range.extent.levels == 1);
+        ASSERT(desc.view_info.range.extent.levels == 1 && image.IsRegistered());
 
         const bool has_stencil = image.info.props.has_stencil;
         // Stencil writes can be enabled while depth writes are off.
