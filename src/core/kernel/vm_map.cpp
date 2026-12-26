@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: Copyright 2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include <algorithm>
 #include "common/assert.h"
 #include "common/elf_info.h"
 #include "core/kernel/address_space.h"
@@ -12,8 +11,6 @@
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
 
 namespace Core {
-
-static constexpr u64 StackGrowSize = 128_KB;
 
 enum class VmFindSpace : u32 {
     None = 0,
@@ -331,9 +328,6 @@ KernelError VmMap::MapMemory(VAddr* out_addr, u64 size, MemoryProt prot, MemoryP
         }
         entry = Insert(prev, addr, addr + size, object, offset, prot, max_prot, eflags, name);
         entry->budget_ptype = budget_ptype;
-        if (True(flags & MemoryMapFlags::Stack)) {
-            entry->budget_start = addr + size - std::min(size, StackGrowSize);
-        }
 
         if (object && False(eflags & VmEntryFlags::NoFault)) {
             switch (object->type) {
@@ -823,8 +817,7 @@ KernelError VmMap::Wire(VAddr start, VAddr end, VmMapWireFlags flags) {
                                    entry->object->IsPageable());
             if (needs_budget && entry->budget_ptype > BudgetPtype::Invalid &&
                 entry->max_protection != MemoryProt::NoAccess) {
-                if (budget.ReserveWire(entry->budget_ptype, entry->BudgetSize()) !=
-                    KernelError::Ok) {
+                if (budget.ReserveWire(entry->budget_ptype, entry->Size()) != KernelError::Ok) {
                     entry->wired_count = -1;
                     UnwireRange(first_entry, entry->end, flags);
                     return KernelError::Inval;
@@ -870,7 +863,7 @@ void VmMap::UnwireRange(Tree::iterator first_entry, VAddr upto_addr, VmMapWireFl
         } else if (it->wired_count == 1) {
             it->wired_count = 0;
             if (True(it->eflags & VmEntryFlags::InBudget)) {
-                budget.ReleaseWire(it->budget_ptype, it->BudgetSize());
+                budget.ReleaseWire(it->budget_ptype, it->Size());
                 it->eflags &= ~VmEntryFlags::InBudget;
             }
         } else if (it->wired_count > 1) {
