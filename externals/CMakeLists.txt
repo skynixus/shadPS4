@@ -80,6 +80,24 @@ if (NOT TARGET SDL3::SDL3)
     set(SDL_TEST_LIBRARY OFF)
     set(SDL_PIPEWIRE OFF)
     set(SDL_AVX512F OFF)
+    if (WIN32)
+        # Fix rumble on DirectInput devices. Skipped if the patch is already applied.
+        find_package(Git REQUIRED)
+        set(SDL_RUMBLE_PATCH ${CMAKE_CURRENT_SOURCE_DIR}/patches/sdl3-dinput-rumble-axes.patch)
+        execute_process(
+            COMMAND ${GIT_EXECUTABLE} apply --check --reverse --ignore-whitespace ${SDL_RUMBLE_PATCH}
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/sdl3
+            RESULT_VARIABLE SDL_RUMBLE_UNPATCHED OUTPUT_QUIET ERROR_QUIET)
+        if (SDL_RUMBLE_UNPATCHED)
+            execute_process(
+                COMMAND ${GIT_EXECUTABLE} apply --ignore-whitespace ${SDL_RUMBLE_PATCH}
+                WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/sdl3
+                RESULT_VARIABLE SDL_RUMBLE_RESULT)
+            if (SDL_RUMBLE_RESULT)
+                message(WARNING "Could not apply ${SDL_RUMBLE_PATCH}")
+            endif()
+        endif()
+    endif()
     add_subdirectory(sdl3)
 endif()
 

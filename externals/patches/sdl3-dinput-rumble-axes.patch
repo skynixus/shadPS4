@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 shadPS4 Emulator Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+DirectInput: Set the axes of the rumble effect. Both entries were left at zero,
+and some drivers reject an effect that names the same axis twice.
+
+diff --git a/src/joystick/windows/SDL_dinputjoystick.c b/src/joystick/windows/SDL_dinputjoystick.c
+index b720288..7fe3cf0 100644
+--- a/src/joystick/windows/SDL_dinputjoystick.c
++++ b/src/joystick/windows/SDL_dinputjoystick.c
+@@ -380,6 +380,9 @@ DIEFFECT *CreateRumbleEffectData(Sint16 magnitude)
+         return NULL;
+     }
+ 
++    effect->rgdwAxes[0] = DIJOFS_X;
++    effect->rgdwAxes[1] = DIJOFS_Y;
++
+     effect->rglDirection = (LONG *)SDL_calloc(effect->cAxes, sizeof(LONG));
+     if (!effect->rglDirection) {
+         FreeRumbleEffectData(effect);
